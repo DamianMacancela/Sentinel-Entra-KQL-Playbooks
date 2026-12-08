@@ -1,0 +1,203 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "title": "PB-01 Revoke Entra ID Sessions and Disable Compromised User",
+    "description": "Triggered on Microsoft Sentinel incidents from ENTRA-001/ENTRA-002/ENTRA-012. Revokes active refresh tokens via Microsoft Graph and appends containment notes.",
+    "author": "Damian Macancela",
+    "lastUpdateTime": "2026-12-08"
+  },
+  "parameters": {
+    "PlaybookName": {
+      "type": "string",
+      "defaultValue": "PB01-Revoke-Entra-Sessions",
+      "metadata": {
+        "description": "Name of the Logic App playbook resource."
+      }
+    },
+    "DisableOnCritical": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Set to true only after SOC validation to disable accounts automatically on Critical severity incidents."
+      }
+    }
+  },
+  "variables": {
+    "SentinelConnectionName": "[concat('azuresentinel-', parameters('PlaybookName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "[variables('SentinelConnectionName')]",
+      "location": "[resourceGroup().location]",
+      "kind": "V1",
+      "properties": {
+        "displayName": "[variables('SentinelConnectionName')]",
+        "parameterValueType": "Alternative",
+        "api": {
+          "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', resourceGroup().location, '/managedApis/azuresentinel')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2017-07-01",
+      "name": "[parameters('PlaybookName')]",
+      "location": "[resourceGroup().location]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', variables('SentinelConnectionName'))]"
+      ],
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "defaultValue": {},
+              "type": "Object"
+            }
+          },
+          "triggers": {
+            "Microsoft_Sentinel_incident": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "body": {
+                  "callback_url": "@{listCallbackUrl()}"
+                },
+                "path": "/incident-creation"
+              }
+            }
+          },
+          "actions": {
+            "Get_Account_Entities": {
+              "type": "ApiConnection",
+              "inputs": {
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "method": "post",
+                "body": "@triggerBody()?['object']?['properties']?['relatedEntities']",
+                "path": "/entities/account"
+              },
+              "runAfter": {}
+            },
+            "For_each_Account": {
+              "type": "Foreach",
+              "foreach": "@body('Get_Account_Entities')?['Accounts']",
+              "actions": {
+                "Revoke_User_SignIn_Sessions": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "POST",
+                    "uri": "https://graph.microsoft.com/v1.0/users/@{encodeURIComponent(concat(items('For_each_Account')?['Name'], '@', items('For_each_Account')?['UPNSuffix']))}/revokeSignInSessions",
+                    "authentication": {
+                      "type": "ManagedServiceIdentity",
+                      "audience": "https://graph.microsoft.com"
+                    }
+                  },
+                  "runAfter": {}
+                },
+                "Check_Critical_Disable_Policy": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@triggerBody()?['object']?['properties']?['severity']",
+                          "High"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "[parameters('DisableOnCritical')]",
+                          true
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Disable_Entra_User": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "PATCH",
+                        "uri": "https://graph.microsoft.com/v1.0/users/@{encodeURIComponent(concat(items('For_each_Account')?['Name'], '@', items('For_each_Account')?['UPNSuffix']))}",
+                        "body": {
+                          "accountEnabled": false
+                        },
+                        "authentication": {
+                          "type": "ManagedServiceIdentity",
+                          "audience": "https://graph.microsoft.com"
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "runAfter": {
+                    "Revoke_User_SignIn_Sessions": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "runAfter": {
+                "Get_Account_Entities": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Add_Sentinel_Containment_Comment": {
+              "type": "ApiConnection",
+              "inputs": {
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "method": "post",
+                "body": {
+                  "incidentArmId": "@triggerBody()?['object']?['id']",
+                  "message": "<p><strong>PB-01 Automated Containment:</strong> Executed Graph <code>revokeSignInSessions</code> for incident accounts. Verify password reset and MFA method audit before closing.</p>"
+                },
+                "path": "/Incidents/Comment"
+              },
+              "runAfter": {
+                "For_each_Account": [
+                  "Succeeded"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "azuresentinel": {
+                "connectionId": "[resourceId('Microsoft.Web/connections', variables('SentinelConnectionName'))]",
+                "connectionName": "[variables('SentinelConnectionName')]",
+                "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', resourceGroup().location, '/managedApis/azuresentinel')]",
+                "connectionProperties": {
+                  "authentication": {
+                    "type": "ManagedServiceIdentity"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
