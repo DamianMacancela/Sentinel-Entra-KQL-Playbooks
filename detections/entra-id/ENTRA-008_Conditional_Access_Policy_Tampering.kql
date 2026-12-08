@@ -1,0 +1,40 @@
+// Id: ENTRA-008
+// Title: Conditional Access Policy Disabled or Scoped Down
+// Tactic: DefenseEvasion
+// Technique: T1562.001
+// Severity: High
+// Tables: AuditLogs
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Planned IAM maintenance windows; validate against approved change tickets.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let CapOperations = dynamic([
+    "Update conditional access policy",
+    "Delete conditional access policy",
+    "Update policy"
+]);
+AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where Category == "Policy" and OperationName in (CapOperations)
+| where Result == "success"
+| extend ActorUPN = tolower(tostring(InitiatedBy.user.userPrincipalName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         ActorApp = tostring(InitiatedBy.app.displayName)
+| mv-expand TargetResource = TargetResources
+| extend PolicyName = tostring(TargetResource.displayName)
+| mv-expand ModProp = TargetResource.modifiedProperties
+| extend PropName = tostring(ModProp.displayName),
+         OldValue = tostring(ModProp.oldValue),
+         NewValue = tostring(ModProp.newValue)
+| where PropName == "PolicyState" and NewValue has_any ("disabled", "enabledForReportingButNotEnforced")
+    or PropName has_any ("ExcludeUsers", "ExcludeGroups", "ExcludeLocations")
+    or OperationName == "Delete conditional access policy"
+| summarize
+    ChangeTime = min(TimeGenerated),
+    PolicyChanges = make_set(strcat(PropName, ": ", OldValue, " -> ", NewValue), 15)
+    by CorrelationId, OperationName, ActorUPN, ActorApp, ActorIP, PolicyName
+| extend AccountCustomEntity = coalesce(iff(isnotempty(ActorUPN), ActorUPN, ""), ActorApp),
+         IPCustomEntity = ActorIP

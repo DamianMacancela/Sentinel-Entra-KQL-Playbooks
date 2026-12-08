@@ -1,0 +1,36 @@
+// Id: UEBA-002
+// Title: High Blast-Radius Identity Exhibiting Peer-Group Anomaly Spike
+// Tactic: PrivilegeEscalation, Discovery
+// Technique: T1078, T1087.004
+// Severity: High
+// Tables: BehaviorAnalytics, IdentityInfo
+// QueryFrequency: 1h
+// QueryPeriod: 24h
+// FalsePositives: Scheduled monthly IAM audit scripts run by senior operators; correlate with ApprovedAdminOperations.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let MinPriorityScore = 7;
+let PrivilegedAccounts = IdentityInfo
+| where TimeGenerated >= ago(14d)
+| summarize arg_max(TimeGenerated, *) by AccountUPN
+| where BlastRadius in ("High", "Medium")
+    or isnotempty(AssignedRoles)
+| project UserPrincipalName = tolower(AccountUPN), BlastRadius, AssignedRoles, Department;
+BehaviorAnalytics
+| where TimeGenerated >= ago(Lookback)
+| where InvestigationPriority >= MinPriorityScore
+| where tobool(ActivityInsights.IsUncommonlyUsedApplication) == true
+    or tobool(ActivityInsights.FirstTimeActionForUser) == true
+    or tobool(ActivityInsights.ActionUncommonlyPerformedAmongPeers) == true
+| extend UserPrincipalName = tolower(UserPrincipalName)
+| join kind=inner PrivilegedAccounts on UserPrincipalName
+| summarize
+    MaxPriority = max(InvestigationPriority),
+    AnomalousEvents = count(),
+    Actions = make_set(ActionType, 10),
+    SourceIPs = make_set(SourceIPAddress, 10)
+    by UserPrincipalName, BlastRadius, Department, tostring(AssignedRoles)
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(SourceIPs[0])

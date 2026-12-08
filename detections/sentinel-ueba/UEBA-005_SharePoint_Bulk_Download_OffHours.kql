@@ -1,0 +1,35 @@
+// Id: UEBA-005
+// Title: Off-Hours Bulk SharePoint or OneDrive File Download Burst
+// Tactic: Collection, Exfiltration
+// Technique: T1213.002, T1530
+// Severity: High
+// Tables: OfficeActivity
+// QueryFrequency: 30m
+// QueryPeriod: 12h
+// FalsePositives: Marketing or legal eDiscovery teams archiving project folders; filter ApprovedBulkPrincipals.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 12h;
+let FileThreshold = 75;
+let OffHoursStartUTC = 23; // 18:00 UTC-5
+let OffHoursEndUTC = 12;   // 07:00 UTC-5
+let ApprovedBulkPrincipals = dynamic(["svc-backup@contoso.example"]);
+OfficeActivity
+| where TimeGenerated >= ago(Lookback)
+| where OfficeWorkload in ("SharePoint", "OneDrive")
+| where Operation in ("FileDownloaded", "FileSyncDownloadedFull", "FilePreviewed")
+| extend UserLower = tolower(UserId),
+         HourUTC = hourofday(TimeGenerated)
+| where UserLower !in (ApprovedBulkPrincipals)
+| where HourUTC >= OffHoursStartUTC or HourUTC <= OffHoursEndUTC
+| summarize
+    DownloadCount = count(),
+    DistinctFiles = dcount(SourceFileName),
+    SampleFiles = make_set(SourceFileName, 15),
+    ClientIPs = make_set(ClientIP, 5),
+    Sites = make_set(SiteUrl, 5)
+    by UserLower, bin(TimeGenerated, 1h)
+| where DistinctFiles >= FileThreshold
+| extend AccountCustomEntity = UserLower,
+         IPCustomEntity = tostring(ClientIPs[0])

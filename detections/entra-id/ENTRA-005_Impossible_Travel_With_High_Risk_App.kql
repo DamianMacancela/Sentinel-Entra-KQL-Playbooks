@@ -1,0 +1,51 @@
+// Id: ENTRA-005
+// Title: Impossible Travel Preceding Sensitive Admin or Financial Portal Access
+// Tactic: InitialAccess, DefenseEvasion
+// Technique: T1078
+// Severity: High
+// Tables: SigninLogs
+// QueryFrequency: 30m
+// QueryPeriod: 6h
+// FalsePositives: Commercial VPN gateway jumps or cloud proxy switching; validate against KnownProxyASNs before isolating account.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 6h;
+let MaxTravelWindow = 2h;
+let SensitiveApps = dynamic([
+    "Azure Portal",
+    "Microsoft Azure Management",
+    "Microsoft Entra Admin Center",
+    "Microsoft 365 Admin Center",
+    "CoreBanking Web Portal"
+]);
+let KnownProxyASNs = dynamic(["64512"]);
+let CleanAuth = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| extend Country = tostring(LocationDetails.countryOrRegion),
+         City = tostring(LocationDetails.city),
+         ASN = tostring(AutonomousSystemNumber)
+| where isnotempty(Country) and ASN !in (KnownProxyASNs);
+CleanAuth
+| project FirstTime = TimeGenerated, UserPrincipalName = tolower(UserPrincipalName),
+          FirstIP = IPAddress, FirstCountry = Country, FirstCity = City
+| join kind=inner (
+    CleanAuth
+    | where AppDisplayName in (SensitiveApps)
+    | project SecondTime = TimeGenerated, UserPrincipalName = tolower(UserPrincipalName),
+              SecondIP = IPAddress, SecondCountry = Country, SecondCity = City,
+              SensitiveApp = AppDisplayName
+) on UserPrincipalName
+| where SecondCountry != FirstCountry
+| where (SecondTime - FirstTime) between (1m .. MaxTravelWindow)
+| summarize
+    DetectedTime = min(SecondTime),
+    OriginIP = any(FirstIP),
+    OriginLocation = any(strcat(FirstCity, ", ", FirstCountry)),
+    DestinationIP = make_set(SecondIP, 5),
+    DestinationLocation = make_set(strcat(SecondCity, ", ", SecondCountry), 5),
+    AccessedApps = make_set(SensitiveApp, 10)
+    by UserPrincipalName
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(DestinationIP[0])

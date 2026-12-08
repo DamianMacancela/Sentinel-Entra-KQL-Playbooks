@@ -1,0 +1,52 @@
+// Id: ENTRA-009
+// Title: Privileged Directory Role Assigned Outside PIM or Break-Glass Policy
+// Tactic: PrivilegeEscalation, Persistence
+// Technique: T1098.003
+// Severity: Critical
+// Tables: AuditLogs
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Time-bound Microsoft Entra PIM self-activation events; exclude InitiatedBy.app.displayName == "MS-PIM".
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let CriticalRoles = dynamic([
+    "Global Administrator",
+    "Privileged Role Administrator",
+    "Privileged Authentication Administrator",
+    "Security Administrator",
+    "Application Administrator",
+    "Cloud Application Administrator",
+    "Exchange Administrator"
+]);
+AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName in (
+    "Add member to role",
+    "Add eligible member to role",
+    "Add member to role outside of PIM"
+)
+| where Result == "success"
+| extend ActorApp = tostring(InitiatedBy.app.displayName),
+         ActorUPN = tolower(tostring(InitiatedBy.user.userPrincipalName)),
+         ActorIP = tostring(InitiatedBy.user.ipAddress)
+| where ActorApp != "MS-PIM"
+| mv-expand TargetResource = TargetResources
+| extend TargetPrincipal = tolower(tostring(TargetResource.userPrincipalName)),
+         ModifiedProps = TargetResource.modifiedProperties
+| mv-expand ModProp = ModifiedProps
+| where tostring(ModProp.displayName) == "Role.DisplayName"
+| extend AssignedRole = trim('"', tostring(ModProp.newValue))
+| where AssignedRole in (CriticalRoles)
+| project
+    TimeGenerated,
+    OperationName,
+    AssignedRole,
+    TargetPrincipal,
+    ActorUPN,
+    ActorApp,
+    ActorIP,
+    CorrelationId
+| extend AccountCustomEntity = TargetPrincipal,
+         IPCustomEntity = ActorIP

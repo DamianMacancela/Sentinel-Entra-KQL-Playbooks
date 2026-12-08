@@ -1,0 +1,57 @@
+// Id: ENTRA-001
+// Title: AiTM Session Cookie Replay via ASN and Country Drift
+// Tactic: CredentialAccess, LateralMovement
+// Technique: T1539, T1550.004
+// Severity: High
+// Tables: SigninLogs, AADNonInteractiveUserSignInLogs
+// QueryFrequency: 15m
+// QueryPeriod: 2h
+// FalsePositives: Dual-SIM mobile roaming handoffs or corporate split-tunnel VPN transitions; tune AllowedHomeCountries and KnownCorporateASNs.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 2h;
+let AllowedHomeCountries = dynamic(["EC", "US"]);
+let KnownCorporateASNs = dynamic(["64512"]); // Replace with organization egress ASNs in production
+let InitialAuth = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where isnotempty(CorrelationId)
+| extend InitialCountry = tostring(LocationDetails.countryOrRegion),
+         InitialASN = tostring(AutonomousSystemNumber)
+| project InitialTime = TimeGenerated,
+          UserPrincipalName = tolower(UserPrincipalName),
+          SessionId = tostring(CorrelationId),
+          InitialIP = IPAddress,
+          InitialCountry,
+          InitialASN,
+          AppDisplayName;
+let SubsequentUse = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where isnotempty(CorrelationId)
+| extend ReplayCountry = tostring(LocationDetails.countryOrRegion),
+         ReplayASN = tostring(AutonomousSystemNumber)
+| project ReplayTime = TimeGenerated,
+          UserPrincipalName = tolower(UserPrincipalName),
+          SessionId = tostring(CorrelationId),
+          ReplayIP = IPAddress,
+          ReplayCountry,
+          ReplayASN,
+          UserAgent;
+InitialAuth
+| join kind=inner SubsequentUse on SessionId, UserPrincipalName
+| where (ReplayTime - InitialTime) between (1s .. Lookback)
+| where ReplayCountry != InitialCountry
+    or (InitialASN != ReplayASN and ReplayCountry !in (AllowedHomeCountries) and ReplayASN !in (KnownCorporateASNs))
+| summarize
+    FirstReplaySeen = min(ReplayTime),
+    ReplayEvents = count(),
+    OriginIP = any(InitialIP),
+    OriginASN = any(InitialASN),
+    ReplayIPs = make_set(ReplayIP, 10),
+    ReplayCountries = make_set(ReplayCountry, 10),
+    UserAgents = make_set(UserAgent, 5)
+    by UserPrincipalName, SessionId, AppDisplayName
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(ReplayIPs[0])

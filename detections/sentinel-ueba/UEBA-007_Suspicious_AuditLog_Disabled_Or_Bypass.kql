@@ -1,0 +1,33 @@
+// Id: UEBA-007
+// Title: Exchange Unified Audit Log or Mailbox Auditing Disabled
+// Tactic: DefenseEvasion
+// Technique: T1562.008
+// Severity: High
+// Tables: OfficeActivity
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Rare during Exchange Online tenant migration troubleshooting; confirm against change management ticket.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+OfficeActivity
+| where TimeGenerated >= ago(Lookback)
+| where OfficeWorkload == "Exchange"
+| where Operation in ("Set-AdminAuditLogConfig", "Set-OrganizationConfig", "Set-Mailbox")
+| extend ParamsLower = tolower(tostring(Parameters))
+| where ParamsLower has_any (
+    "unifiedauditlogingestionenabled",
+    "auditdisabled",
+    "adminauditlogenabled"
+)
+    and ParamsLower has_any ("false", "$false")
+| project
+    TimeGenerated,
+    Actor = tolower(UserId),
+    ClientIP,
+    Operation,
+    ObjectId,
+    Parameters
+| extend AccountCustomEntity = Actor,
+         IPCustomEntity = ClientIP

@@ -1,0 +1,43 @@
+// Id: ENTRA-010
+// Title: External B2B Guest User Invited and Elevated to Group or App Role
+// Tactic: Persistence, PrivilegeEscalation
+// Technique: T1136.003, T1098
+// Severity: High
+// Tables: AuditLogs
+// QueryFrequency: 30m
+// QueryPeriod: 24h
+// FalsePositives: Authorized external auditors or vendor consultants onboarded into B2B guest groups.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let GuestInvites = AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName == "Invite external user" and Result == "success"
+| extend InviterUPN = tolower(tostring(InitiatedBy.user.userPrincipalName)),
+         InviterIP = tostring(InitiatedBy.user.ipAddress)
+| mv-expand TargetResource = TargetResources
+| extend GuestUPN = tolower(tostring(TargetResource.userPrincipalName)),
+         GuestId = tostring(TargetResource.id)
+| project InviteTime = TimeGenerated, GuestId, GuestUPN, InviterUPN, InviterIP;
+let Escalations = AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName in ("Add member to group", "Add member to role", "Add owner to application")
+    and Result == "success"
+| mv-expand TargetResource = TargetResources
+| extend MemberId = tostring(TargetResource.id),
+         MemberUPN = tolower(tostring(TargetResource.userPrincipalName))
+| project EscalationTime = TimeGenerated, MemberId, MemberUPN, EscalationOp = OperationName, EscalationActor = tolower(tostring(InitiatedBy.user.userPrincipalName));
+GuestInvites
+| join kind=inner Escalations on $left.GuestId == $right.MemberId
+| where (EscalationTime - InviteTime) between (0m .. 4h)
+| project
+    InviteTime,
+    EscalationTime,
+    GuestUPN,
+    InviterUPN,
+    InviterIP,
+    EscalationOp,
+    EscalationActor
+| extend AccountCustomEntity = GuestUPN,
+         IPCustomEntity = InviterIP

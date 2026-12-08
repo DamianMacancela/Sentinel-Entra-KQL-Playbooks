@@ -1,0 +1,54 @@
+// Id: UEBA-012
+// Title: Cross-Domain Identity Anomaly Correlated with Endpoint Privilege Logon
+// Tactic: LateralMovement, PrivilegeEscalation
+// Technique: T1078, T1021.002
+// Severity: Critical
+// Tables: SigninLogs, DeviceLogonEvents
+// QueryFrequency: 15m
+// QueryPeriod: 4h
+// FalsePositives: Support engineers pivoting across servers immediately after remote VPN auth; review TargetAccount and WorkstationName.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 4h;
+let PivotWindow = 45m;
+let AnomalousCloudSignIns = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where RiskLevelDuringSignIn in ("medium", "high") or RiskState == "atRisk"
+| extend SamAccountPrefix = tostring(split(tolower(UserPrincipalName), "@")[0])
+| project
+    CloudLoginTime = TimeGenerated,
+    UserPrincipalName = tolower(UserPrincipalName),
+    SamAccountPrefix,
+    CloudIP = IPAddress,
+    Country = tostring(LocationDetails.countryOrRegion),
+    RiskLevelDuringSignIn;
+let EndpointRemoteLogons = DeviceLogonEvents
+| where TimeGenerated >= ago(Lookback)
+| where ActionType == "LogonSuccess"
+| where LogonType in ("RemoteInteractive", "Network", "NetworkCleartext")
+| extend SamAccountLower = tolower(AccountName)
+| project
+    HostLogonTime = TimeGenerated,
+    DeviceName,
+    SamAccountLower,
+    LogonType,
+    RemoteIP,
+    InitiatingProcessFileName;
+AnomalousCloudSignIns
+| join kind=inner EndpointRemoteLogons on $left.SamAccountPrefix == $right.SamAccountLower
+| where (HostLogonTime - CloudLoginTime) between (0m .. PivotWindow)
+| project
+    CloudLoginTime,
+    HostLogonTime,
+    UserPrincipalName,
+    CloudIP,
+    Country,
+    RiskLevelDuringSignIn,
+    DeviceName,
+    LogonType,
+    EndpointRemoteIP = RemoteIP
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = CloudIP,
+         HostCustomEntity = DeviceName

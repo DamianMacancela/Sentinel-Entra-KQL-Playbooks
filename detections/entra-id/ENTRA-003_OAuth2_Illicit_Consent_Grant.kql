@@ -1,0 +1,45 @@
+// Id: ENTRA-003
+// Title: Illicit OAuth2 Application Consent Grant to High-Risk Graph Scopes
+// Tactic: Persistence, Collection
+// Technique: T1550.001, T1528
+// Severity: High
+// Tables: AuditLogs
+// QueryFrequency: 30m
+// QueryPeriod: 24h
+// FalsePositives: Approved SaaS integrations onboarded by IT admins; add verified ServicePrincipal AppIds to ApprovedAppIds.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let ApprovedAppIds = dynamic(["00000000-0000-0000-0000-000000000000"]);
+let HighRiskScopes = dynamic([
+    "Mail.Read",
+    "Mail.ReadWrite",
+    "Mail.Send",
+    "MailboxSettings.ReadWrite",
+    "Files.Read.All",
+    "Files.ReadWrite.All",
+    "Sites.ReadWrite.All",
+    "Directory.ReadWrite.All",
+    "RoleManagement.ReadWrite.Directory",
+    "offline_access"
+]);
+AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName in ("Consent to application", "Add delegated permission grant", "Add app role assignment to service principal")
+| where Result == "success"
+| extend InitiatingUser = tolower(tostring(InitiatedBy.user.userPrincipalName)),
+         InitiatingIP = tostring(InitiatedBy.user.ipAddress)
+| mv-expand TargetResource = TargetResources
+| extend AppDisplayName = tostring(TargetResource.displayName),
+         TargetAppId = tostring(TargetResource.id)
+| where TargetAppId !in (ApprovedAppIds)
+| mv-expand ModProp = TargetResource.modifiedProperties
+| where tostring(ModProp.displayName) in ("ConsentContext.IsAdminConsent", "DelegatedPermissionGrant.Scope", "TargetId.ServicePrincipalNames", "Permission")
+| summarize
+    ConsentTime = min(TimeGenerated),
+    GrantedProperties = make_set(strcat(tostring(ModProp.displayName), "=", tostring(ModProp.newValue)), 20)
+    by CorrelationId, InitiatingUser, InitiatingIP, AppDisplayName, TargetAppId, OperationName
+| where tostring(GrantedProperties) has_any (HighRiskScopes)
+| extend AccountCustomEntity = InitiatingUser,
+         IPCustomEntity = InitiatingIP

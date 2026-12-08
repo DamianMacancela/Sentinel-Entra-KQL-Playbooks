@@ -1,0 +1,53 @@
+// Id: ENTRA-012
+// Title: New MFA or Security Info Method Registered After Anomalous Sign-In
+// Tactic: Persistence, CredentialAccess
+// Technique: T1098.005
+// Severity: Critical
+// Tables: AuditLogs, SigninLogs
+// QueryFrequency: 15m
+// QueryPeriod: 4h
+// FalsePositives: Newly onboarded employees enrolling MFA while traveling; cross-check against HR onboarding tickets.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 4h;
+let CorrelationWindow = 30m;
+let RiskyLogins = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where RiskLevelDuringSignIn in ("medium", "high") or RiskState == "atRisk"
+| project
+    LoginTime = TimeGenerated,
+    UserPrincipalName = tolower(UserPrincipalName),
+    LoginIP = IPAddress,
+    Country = tostring(LocationDetails.countryOrRegion),
+    RiskLevelDuringSignIn;
+let SecurityMethodRegistrations = AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName in (
+    "User registered security info",
+    "Admin registered security info",
+    "User updated security info",
+    "Register security info"
+)
+| where Result == "success"
+| mv-expand TargetResource = TargetResources
+| project
+    RegistrationTime = TimeGenerated,
+    UserPrincipalName = tolower(tostring(TargetResource.userPrincipalName)),
+    RegistrationIP = tostring(InitiatedBy.user.ipAddress),
+    MethodDetails = tostring(TargetResource.modifiedProperties);
+RiskyLogins
+| join kind=inner SecurityMethodRegistrations on UserPrincipalName
+| where (RegistrationTime - LoginTime) between (0m .. CorrelationWindow)
+| project
+    LoginTime,
+    RegistrationTime,
+    UserPrincipalName,
+    LoginIP,
+    RegistrationIP,
+    Country,
+    RiskLevelDuringSignIn,
+    MethodDetails
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = coalesce(iff(isnotempty(RegistrationIP), RegistrationIP, ""), LoginIP)

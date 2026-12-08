@@ -1,0 +1,35 @@
+// Id: UEBA-009
+// Title: Azure Diagnostic Settings or Sentinel Log Export Deleted
+// Tactic: DefenseEvasion, Impact
+// Technique: T1562.008
+// Severity: Critical
+// Tables: AzureActivity
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Scheduled IaC teardown in non-production sandboxes; filter out SandboxSubscriptionIds.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let SandboxSubscriptionIds = dynamic(["00000000-0000-0000-0000-000000000000"]);
+AzureActivity
+| where TimeGenerated >= ago(Lookback)
+| where SubscriptionId !in (SandboxSubscriptionIds)
+| where ActivityStatusValue == "Success"
+| where OperationNameValue has_any (
+    "MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE",
+    "MICROSOFT.OPERATIONALINSIGHTS/WORKSPACES/DELETE",
+    "MICROSOFT.SECURITYINSIGHTS/ALERTRULES/DELETE",
+    "MICROSOFT.INSIGHTS/LOGPROFILES/DELETE"
+)
+| project
+    TimeGenerated,
+    Caller = tolower(Caller),
+    CallerIpAddress,
+    OperationNameValue,
+    ResourceGroup,
+    ResourceId,
+    SubscriptionId,
+    CorrelationId
+| extend AccountCustomEntity = Caller,
+         IPCustomEntity = CallerIpAddress

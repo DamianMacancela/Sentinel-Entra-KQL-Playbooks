@@ -1,0 +1,50 @@
+// Id: UEBA-010
+// Title: Brute-Force Sign-In Spike Immediately Followed by Self-Service Password Reset
+// Tactic: CredentialAccess, Persistence
+// Technique: T1110.001, T1098
+// Severity: High
+// Tables: SigninLogs, AuditLogs
+// QueryFrequency: 15m
+// QueryPeriod: 6h
+// FalsePositives: Locked-out employees triggering SSPR legitimately after mistyping passwords; verify if ResetIP differs from corporate baselines.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 6h;
+let FailureThreshold = 8;
+let FailedBursts = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType in (50126, 50053)
+| summarize
+    FailCount = count(),
+    FirstFail = min(TimeGenerated),
+    LastFail = max(TimeGenerated),
+    FailIPs = make_set(IPAddress, 10)
+    by UserPrincipalName = tolower(UserPrincipalName), bin(TimeGenerated, 1h)
+| where FailCount >= FailureThreshold;
+let PasswordResets = AuditLogs
+| where TimeGenerated >= ago(Lookback)
+| where OperationName in ("Reset password (self-service)", "Reset user password", "Change user password")
+| where Result == "success"
+| mv-expand TargetResource = TargetResources
+| project
+    ResetTime = TimeGenerated,
+    UserPrincipalName = tolower(tostring(TargetResource.userPrincipalName)),
+    OperationName,
+    ResetActor = tolower(tostring(InitiatedBy.user.userPrincipalName)),
+    ResetIP = tostring(InitiatedBy.user.ipAddress);
+FailedBursts
+| join kind=inner PasswordResets on UserPrincipalName
+| where (ResetTime - LastFail) between (0m .. 1h)
+| project
+    FirstFail,
+    LastFail,
+    ResetTime,
+    UserPrincipalName,
+    FailCount,
+    FailIPs,
+    OperationName,
+    ResetActor,
+    ResetIP
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(FailIPs[0])

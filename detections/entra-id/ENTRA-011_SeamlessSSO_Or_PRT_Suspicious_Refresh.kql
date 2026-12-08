@@ -1,0 +1,35 @@
+// Id: ENTRA-011
+// Title: Seamless SSO or Primary Refresh Token Usage from Unmanaged Host IP
+// Tactic: CredentialAccess, LateralMovement
+// Technique: T1550.004, T1528
+// Severity: High
+// Tables: SigninLogs, AADNonInteractiveUserSignInLogs
+// QueryFrequency: 15m
+// QueryPeriod: 6h
+// FalsePositives: Employees connecting via corporate split-tunnel or registered mobile carriers; verify DeviceDetail.isCompliant and KnownEgressCIDRs.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 6h;
+let KnownEgressCIDRs = dynamic(["192.0.2.0/24", "10.0.0.0/8"]);
+union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where AppDisplayName in ("Microsoft Office", "Office 365 SharePoint Online", "Microsoft Azure CLI", "Windows Sign In")
+| where tostring(AuthenticationDetails) has_any ("Primary Refresh Token", "SSO", "Seamless SSO")
+| extend IsManaged = tobool(DeviceDetail.isManaged),
+         IsCompliant = tobool(DeviceDetail.isCompliant),
+         Country = tostring(LocationDetails.countryOrRegion),
+         DeviceId = tostring(DeviceDetail.deviceId)
+| where (IsManaged == false and IsCompliant == false) or isempty(DeviceId)
+| where not(ipv4_is_in_any_range(IPAddress, KnownEgressCIDRs))
+| summarize
+    EventCount = count(),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated),
+    SourceIPs = make_set(IPAddress, 10),
+    Countries = make_set(Country, 5),
+    Apps = make_set(AppDisplayName, 10)
+    by UserPrincipalName = tolower(UserPrincipalName)
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(SourceIPs[0])

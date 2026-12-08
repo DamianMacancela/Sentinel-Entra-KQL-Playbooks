@@ -1,0 +1,54 @@
+// Id: ENTRA-002
+// Title: MFA Fatigue Push Bombing Followed by Interactive Approval
+// Tactic: CredentialAccess
+// Technique: T1621
+// Severity: Critical
+// Tables: SigninLogs
+// QueryFrequency: 15m
+// QueryPeriod: 2h
+// FalsePositives: Users repeatedly tapping deny during an expired device enrollment; adjust MinDeniedPrompts above 5 for noisy tenants.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 2h;
+let DenialBurstWindow = 30m;
+let PostBurstApprovalWindow = 30m;
+let MinDeniedPrompts = 5;
+let MfaDeniedCodes = dynamic(["500121", "50074"]);
+let DeniedBursts = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where tostring(ResultType) in (MfaDeniedCodes)
+    or Status.additionalDetails has_any ("MFA denied", "authentication request was denied", "Verification code timeout")
+| summarize
+    DenialCount = count(),
+    FirstDenial = min(TimeGenerated),
+    LastDenial = max(TimeGenerated),
+    SourceIPs = make_set(IPAddress, 10),
+    TargetApps = make_set(AppDisplayName, 10)
+    by UserPrincipalName = tolower(UserPrincipalName), bin(TimeGenerated, DenialBurstWindow)
+| where DenialCount >= MinDeniedPrompts;
+let SuccessfulApprovals = SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| project
+    ApprovalTime = TimeGenerated,
+    UserPrincipalName = tolower(UserPrincipalName),
+    ApprovalIP = IPAddress,
+    ApprovalCountry = tostring(LocationDetails.countryOrRegion),
+    ApprovalApp = AppDisplayName;
+DeniedBursts
+| join kind=inner SuccessfulApprovals on UserPrincipalName
+| where (ApprovalTime - LastDenial) between (0m .. PostBurstApprovalWindow)
+| project
+    FirstDenial,
+    LastDenial,
+    ApprovalTime,
+    UserPrincipalName,
+    DenialCount,
+    ApprovalIP,
+    ApprovalCountry,
+    ApprovalApp,
+    SourceIPs,
+    TargetApps
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = ApprovalIP

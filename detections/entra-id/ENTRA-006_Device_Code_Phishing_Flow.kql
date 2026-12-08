@@ -1,0 +1,40 @@
+// Id: ENTRA-006
+// Title: OAuth 2.0 Device Code Authentication Flow Outside Authorized Kiosks
+// Tactic: InitialAccess, CredentialAccess
+// Technique: T1528, T1566.002
+// Severity: High
+// Tables: SigninLogs
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Engineers using Azure CLI (`az login --use-device-code`) or headless provisioning kiosks; filter AuthorizedSubnetCIDRs.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let AuthorizedSubnetCIDRs = dynamic(["10.20.0.0/16", "192.168.50.0/24"]);
+let ApprovedClientApps = dynamic(["Azure CLI", "Microsoft Azure PowerShell"]);
+SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| where AuthenticationProtocol == "deviceCode"
+    or tostring(AuthenticationDetails) has "DeviceCode"
+| where not(ipv4_is_in_any_range(IPAddress, AuthorizedSubnetCIDRs))
+| extend DeviceOS = tostring(DeviceDetail.operatingSystem),
+         Browser = tostring(DeviceDetail.browser),
+         Country = tostring(LocationDetails.countryOrRegion),
+         IsApprovedDevTool = iff(AppDisplayName in (ApprovedClientApps), true, false)
+| project
+    TimeGenerated,
+    UserPrincipalName = tolower(UserPrincipalName),
+    IPAddress,
+    Country,
+    AppDisplayName,
+    ClientAppUsed,
+    DeviceOS,
+    Browser,
+    IsApprovedDevTool,
+    RiskLevelDuringSignIn,
+    CorrelationId
+| extend AlertSeverity = iff(IsApprovedDevTool, "Medium", "High"),
+         AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = IPAddress

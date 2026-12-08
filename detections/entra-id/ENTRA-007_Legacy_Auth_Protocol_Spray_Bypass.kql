@@ -1,0 +1,44 @@
+// Id: ENTRA-007
+// Title: Legacy Authentication Protocol Password Spray and MFA Bypass
+// Tactic: CredentialAccess, InitialAccess
+// Technique: T1110.003, T1078
+// Severity: Medium
+// Tables: SigninLogs
+// QueryFrequency: 15m
+// QueryPeriod: 4h
+// FalsePositives: Legacy MFP printers or unpatched IMAP relay scanners; exclude documented relays after verifying Conditional Access exceptions.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 4h;
+let MinDistinctTargets = 5;
+let LegacyClients = dynamic([
+    "Authenticated SMTP",
+    "AutoDiscover",
+    "Exchange ActiveSync",
+    "Exchange Online PowerShell",
+    "Exchange Web Services",
+    "IMAP4",
+    "MAPI Over HTTP",
+    "Offline Address Book",
+    "Other clients",
+    "POP3",
+    "Reporting Web Services",
+    "RPC over HTTP"
+]);
+SigninLogs
+| where TimeGenerated >= ago(Lookback)
+| where ClientAppUsed in (LegacyClients)
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| summarize
+    TotalAttempts = count(),
+    SuccessCount = countif(ResultType == 0),
+    FailedCount = countif(ResultType != 0),
+    DistinctUsers = dcount(UserPrincipalName),
+    TargetedUsers = make_set(UserPrincipalName, 25),
+    Protocols = make_set(ClientAppUsed, 10),
+    Countries = make_set(Country, 5)
+    by IPAddress, bin(TimeGenerated, 1h)
+| where DistinctUsers >= MinDistinctTargets or (SuccessCount > 0 and DistinctUsers >= 2)
+| extend AlertSeverity = iff(SuccessCount > 0, "High", "Medium"),
+         IPCustomEntity = IPAddress

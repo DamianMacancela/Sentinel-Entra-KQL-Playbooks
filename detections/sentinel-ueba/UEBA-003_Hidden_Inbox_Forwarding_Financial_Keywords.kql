@@ -1,0 +1,32 @@
+// Id: UEBA-003
+// Title: Exchange Inbox Rule Forwarding or Deleting Financial Keywords
+// Tactic: Persistence, DefenseEvasion, Collection
+// Technique: T1564.008, T1114.003
+// Severity: High
+// Tables: OfficeActivity
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Shared AP accounting mailboxes routing vendor invoices to internal ticketing addresses; verify TargetAddress domain.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let InternalDomain = "@contoso.example";
+let SensitiveKeywords = dynamic(["invoice", "payment", "wire", "transfer", "remittance", "bank", "swift", "payroll"]);
+OfficeActivity
+| where TimeGenerated >= ago(Lookback)
+| where OfficeWorkload == "Exchange"
+| where Operation in ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+| extend ParamsLower = tolower(tostring(Parameters))
+| where ParamsLower has_any ("forwardto", "forwardasattachmentto", "redirectto", "delete", "markasread")
+| where ParamsLower has_any (SensitiveKeywords)
+    or (ParamsLower has "delete" and ParamsLower !has "subject")
+| where not(ParamsLower has InternalDomain and ParamsLower !has "delete")
+| project
+    TimeGenerated,
+    UserId = tolower(UserId),
+    ClientIP,
+    Operation,
+    Parameters
+| extend AccountCustomEntity = UserId,
+         IPCustomEntity = ClientIP

@@ -1,0 +1,47 @@
+// Id: UEBA-008
+// Title: Non-Interactive OAuth Token Replay Over Hosting or Anonymizer ASN
+// Tactic: CredentialAccess, DefenseEvasion
+// Technique: T1528, T1090.003
+// Severity: High
+// Tables: AADNonInteractiveUserSignInLogs, BehaviorAnalytics
+// QueryFrequency: 30m
+// QueryPeriod: 12h
+// FalsePositives: Cloud VDI jump hosts managed inside known corporate IaaS ASNs; exclude KnownVdiASNs.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 12h;
+let KnownVdiASNs = dynamic(["64512"]);
+let AnomTokens = AADNonInteractiveUserSignInLogs
+| where TimeGenerated >= ago(Lookback)
+| where ResultType == 0
+| extend ASN = tostring(AutonomousSystemNumber),
+         Country = tostring(LocationDetails.countryOrRegion)
+| where ASN !in (KnownVdiASNs)
+| summarize
+    TokenReplays = count(),
+    DistinctIPs = dcount(IPAddress),
+    ReplayIPs = make_set(IPAddress, 10),
+    DistinctASNs = make_set(ASN, 10),
+    Countries = make_set(Country, 5),
+    Apps = make_set(AppDisplayName, 10)
+    by UserPrincipalName = tolower(UserPrincipalName), bin(TimeGenerated, 1h)
+| where DistinctIPs >= 3 and array_length(DistinctASNs) >= 2;
+AnomTokens
+| join kind=leftouter (
+    BehaviorAnalytics
+    | where TimeGenerated >= ago(Lookback)
+    | summarize MaxUebaPriority = max(InvestigationPriority) by UserPrincipalName = tolower(UserPrincipalName)
+) on UserPrincipalName
+| project
+    TimeGenerated,
+    UserPrincipalName,
+    TokenReplays,
+    DistinctIPs,
+    ReplayIPs,
+    DistinctASNs,
+    Countries,
+    Apps,
+    MaxUebaPriority = coalesce(MaxUebaPriority, 0)
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = tostring(ReplayIPs[0])

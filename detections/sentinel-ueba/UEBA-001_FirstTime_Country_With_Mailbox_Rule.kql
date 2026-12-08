@@ -1,0 +1,48 @@
+// Id: UEBA-001
+// Title: First-Time Country Sign-In Correlated with Exchange Inbox Rule Creation
+// Tactic: InitialAccess, Persistence
+// Technique: T1078, T1564.008
+// Severity: Critical
+// Tables: BehaviorAnalytics, OfficeActivity
+// QueryFrequency: 15m
+// QueryPeriod: 24h
+// FalsePositives: Remote travel where a user sets an automatic out-of-office forwarding rule; review RuleParameters before revoking access.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 24h;
+let UebaFirstTimeCountry = BehaviorAnalytics
+| where TimeGenerated >= ago(Lookback)
+| where tobool(ActivityInsights.FirstTimeUserConnectedFromCountry) == true
+    or InvestigationPriority >= 6
+| project
+    BehaviorTime = TimeGenerated,
+    UserPrincipalName = tolower(UserPrincipalName),
+    SourceIPAddress,
+    Country = tostring(UsersInsights.Country),
+    InvestigationPriority;
+let InboxModifications = OfficeActivity
+| where TimeGenerated >= ago(Lookback)
+| where OfficeWorkload == "Exchange"
+| where Operation in ("New-InboxRule", "Set-InboxRule", "Enable-InboxRule")
+| project
+    RuleTime = TimeGenerated,
+    UserPrincipalName = tolower(UserId),
+    RuleIP = ClientIP,
+    Operation,
+    RuleParameters = Parameters;
+UebaFirstTimeCountry
+| join kind=inner InboxModifications on UserPrincipalName
+| where (RuleTime - BehaviorTime) between (0m .. 2h)
+| project
+    BehaviorTime,
+    RuleTime,
+    UserPrincipalName,
+    SourceIPAddress,
+    RuleIP,
+    Country,
+    InvestigationPriority,
+    Operation,
+    RuleParameters
+| extend AccountCustomEntity = UserPrincipalName,
+         IPCustomEntity = SourceIPAddress

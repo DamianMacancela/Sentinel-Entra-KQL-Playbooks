@@ -1,0 +1,30 @@
+// Id: UEBA-006
+// Title: Core Financial Database Bulk Customer Table Extraction
+// Tactic: Collection, Exfiltration
+// Technique: T1530, T1005
+// Severity: Critical
+// Tables: SQLSecurityAuditEvents
+// QueryFrequency: 10m
+// QueryPeriod: 2h
+// FalsePositives: Authorized nightly ETL or regulatory SEPS batch exporters; validate AuthorizedBatchAccounts.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 2h;
+let RowThreshold = 500;
+let SensitiveTables = dynamic(["Socios_Clientes", "Tarjetas_Debito", "Saldos_Cuentas", "Customer_PII"]);
+let AuthorizedBatchAccounts = dynamic(["svc_corebanking_etl", "svc_regulatory_batch"]);
+SQLSecurityAuditEvents
+| where TimeGenerated >= ago(Lookback)
+| where ActionName in ("SELECT", "BATCH COMPLETED")
+| where DatabasePrincipalName !in (AuthorizedBatchAccounts)
+| where Statement has_any (SensitiveTables)
+| summarize
+    QueryCount = count(),
+    TotalRowsReturned = sum(AffectedRows),
+    ClientHosts = make_set(ClientIp, 5),
+    StatementsSample = make_set(substring(Statement, 0, 120), 5)
+    by DatabasePrincipalName, ServerInstanceName, DatabaseName, bin(TimeGenerated, 5m)
+| where TotalRowsReturned >= RowThreshold
+| extend AccountCustomEntity = DatabasePrincipalName,
+         IPCustomEntity = tostring(ClientHosts[0])

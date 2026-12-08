@@ -1,0 +1,33 @@
+// Id: UEBA-011
+// Title: Suspicious Encoded PowerShell or Download Cradle Spawning from Office Process
+// Tactic: Execution
+// Technique: T1059.001, T1204.002
+// Severity: High
+// Tables: DeviceProcessEvents
+// QueryFrequency: 15m
+// QueryPeriod: 6h
+// FalsePositives: Signed legacy ERP add-ins invoking PowerShell wrappers; exclude signed binaries via InitiatingProcessSignatureStatus.
+// Author: Damian Macancela
+// Status: Production
+
+let Lookback = 6h;
+let SuspiciousParents = dynamic(["winword.exe", "excel.exe", "outlook.exe", "powerpnt.exe", "onenote.exe", "mshta.exe"]);
+let PowerShellBinaries = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe"]);
+let CradleTokens = dynamic(["-enc", "-encodedcommand", "downloadstring", "invoke-webrequest", "iwr ", "frombase64string", "invoke-expression", "iex "]);
+DeviceProcessEvents
+| where TimeGenerated >= ago(Lookback)
+| where tolower(InitiatingProcessFileName) in (SuspiciousParents)
+| where tolower(FileName) in (PowerShellBinaries)
+| where tolower(ProcessCommandLine) has_any (CradleTokens)
+| project
+    TimeGenerated,
+    DeviceName,
+    AccountName = tolower(AccountName),
+    AccountDomain,
+    InitiatingProcessFileName,
+    FileName,
+    ProcessCommandLine,
+    SHA256,
+    RemoteIP = tostring(AdditionalFields)
+| extend AccountCustomEntity = AccountName,
+         HostCustomEntity = DeviceName
