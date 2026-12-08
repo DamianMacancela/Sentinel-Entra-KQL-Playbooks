@@ -1,0 +1,37 @@
+name: Detection Engineering & OPSEC Validation
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  validate-detections-and-playbooks:
+    name: Validate KQL Metadata, ARM Templates & Fixtures
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate 24 KQL detections, ARM JSON templates and RFC 5737 hygiene
+        run: python scripts/sentinel_kit.py validate
+
+      - name: Run synthetic log emulation
+        run: python scripts/sentinel_kit.py emulate --fixtures tests/fixtures
+
+      - name: Verify README index is synchronized with detection files
+        run: python scripts/sentinel_kit.py index --check-readme
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Enforce anti-AI and secret file hygiene
+        run: |
+          ! find . -type f \( -name "AGENTS.md" -o -name "CLAUDE.md" -o -name "GEMINI.md" -o -name "*.bat" -o -name ".env" -o -name "*.key" -o -name "*.pem" \) | grep -q .
