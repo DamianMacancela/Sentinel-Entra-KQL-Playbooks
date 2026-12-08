@@ -1,0 +1,82 @@
+[
+  {
+    "TimeGenerated": "2026-12-08T14:01:10Z",
+    "UserPrincipalName": "alice.treasury@contoso.example",
+    "CorrelationId": "lab-corr-aitm-0001",
+    "ResultType": 0,
+    "IPAddress": "198.51.100.12",
+    "AutonomousSystemNumber": "64512",
+    "AppDisplayName": "Microsoft Office 365 Portal",
+    "LocationDetails": { "countryOrRegion": "EC", "city": "Cuenca" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T14:04:42Z",
+    "UserPrincipalName": "alice.treasury@contoso.example",
+    "CorrelationId": "lab-corr-aitm-0001",
+    "ResultType": 0,
+    "IPAddress": "203.0.113.77",
+    "AutonomousSystemNumber": "64599",
+    "AppDisplayName": "Microsoft Office 365 Portal",
+    "LocationDetails": { "countryOrRegion": "NL", "city": "Amsterdam" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:10:01Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-01",
+    "ResultType": 500121,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:11:05Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-02",
+    "ResultType": 500121,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:12:12Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-03",
+    "ResultType": 500121,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:13:19Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-04",
+    "ResultType": 500121,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:14:22Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-05",
+    "ResultType": 500121,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  },
+  {
+    "TimeGenerated": "2026-12-08T15:16:04Z",
+    "UserPrincipalName": "carlos.ops@contoso.example",
+    "CorrelationId": "lab-corr-mfa-06",
+    "ResultType": 0,
+    "IPAddress": "192.0.2.44",
+    "AutonomousSystemNumber": "64588",
+    "AppDisplayName": "Azure Portal",
+    "LocationDetails": { "countryOrRegion": "DE", "city": "Frankfurt" }
+  }
+]

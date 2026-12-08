@@ -1,0 +1,17 @@
+[
+  {
+    "TimeGenerated": "2026-12-08T14:22:18Z",
+    "OperationName": "Consent to application",
+    "Result": "success",
+    "InitiatedByUser": "alice.treasury@contoso.example",
+    "InitiatedByIP": "203.0.113.77",
+    "AppDisplayName": "DocVerify-CloudSync-Lab",
+    "TargetAppId": "11111111-2222-3333-4444-555555555555",
+    "GrantedScopes": [
+      "User.Read",
+      "Mail.ReadWrite",
+      "Files.ReadWrite.All",
+      "offline_access"
+    ]
+  }
+]

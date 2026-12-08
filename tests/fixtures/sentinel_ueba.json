@@ -1,0 +1,26 @@
+[
+  {
+    "Table": "OfficeActivity",
+    "TimeGenerated": "2026-12-08T14:25:02Z",
+    "OfficeWorkload": "Exchange",
+    "Operation": "New-InboxRule",
+    "UserId": "alice.treasury@contoso.example",
+    "ClientIP": "203.0.113.77",
+    "Parameters": {
+      "Name": "ArchiveSweep",
+      "SubjectContainsWords": ["invoice", "wire", "payment"],
+      "DeleteMessage": true,
+      "MarkAsRead": true
+    }
+  },
+  {
+    "Table": "SQLSecurityAuditEvents",
+    "TimeGenerated": "2026-12-08T14:31:45Z",
+    "DatabasePrincipalName": "dba_temp_support",
+    "ServerInstanceName": "SQL-CORE-LAB01",
+    "DatabaseName": "CoreFinanciero",
+    "TargetTable": "Socios_Clientes",
+    "ClientIp": "192.168.50.88",
+    "AffectedRows": 4850
+  }
+]
