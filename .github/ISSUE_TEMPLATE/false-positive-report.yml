@@ -1,0 +1,26 @@
+name: False Positive / Tuning Report
+description: Report noisy alerts or suggest exclusion thresholds for an existing rule
+title: "[Tuning]: "
+labels: ["tuning", "false-positive"]
+body:
+  - type: input
+    id: rule_id
+    attributes:
+      label: Rule ID
+      placeholder: e.g., ENTRA-002 or UEBA-003
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Benign Trigger Scenario
+      description: Describe the legitimate activity causing false positives without including production secrets or PII.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_fix
+    attributes:
+      label: Suggested Threshold or Exclusion
+      placeholder: Exclude ServicePrincipal or filter AppId / ASN condition...
+    validations:
+      required: false

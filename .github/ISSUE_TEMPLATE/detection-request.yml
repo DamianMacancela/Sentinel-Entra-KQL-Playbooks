@@ -1,0 +1,33 @@
+name: New Detection Request
+description: Propose a Microsoft Sentinel KQL rule or Logic Apps playbook pattern
+title: "[Detection]: "
+labels: ["detection-rule", "triage"]
+body:
+  - type: input
+    id: tactic
+    attributes:
+      label: MITRE ATT&CK Tactic & Technique
+      placeholder: e.g., Credential Access / T1621 MFA Request Generation
+    validations:
+      required: true
+  - type: input
+    id: tables
+    attributes:
+      label: Required Log Tables
+      placeholder: e.g., SigninLogs, AuditLogs, BehaviorAnalytics
+    validations:
+      required: true
+  - type: textarea
+    id: logic
+    attributes:
+      label: Detection Logic or Hypothesis
+      description: Paste sanitized KQL or describe the telemetry pattern to detect. Avoid real tenant IDs or PII.
+    validations:
+      required: true
+  - type: textarea
+    id: false_positives
+    attributes:
+      label: Expected False Positives & Tuning Notes
+      placeholder: Corporate VPN egress, automated SCIM provisioning, authorized break-glass accounts...
+    validations:
+      required: false
